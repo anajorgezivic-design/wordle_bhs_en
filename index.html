@@ -1,0 +1,231 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>body{margin:0}[hidden]{display:none!important}</style>
+<title>Wordle BHS</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+/* Layout: single centred column (header, grid, message, keyboard) */
+:root{color-scheme:light;--bg:#ffffff;--fg:#1a1a1b;--muted:#5f6368;--tile:#ffffff;--line:#d5d7db;--key:#dfe1e4;
+--hit:#4b9d5a;--near:#b49129;--miss:#7d8187;--on:#ffffff}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--fg);font-family:Inter,system-ui,sans-serif}
+header{position:relative;height:51px;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:center}
+main{max-width:520px;margin:0 auto;padding-block:16px 20px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));display:flex;flex-direction:column;align-items:center;gap:14px;text-align:center}
+h1{font:800 1.8rem/1 Inter,system-ui,sans-serif;margin:0}
+p{margin:0;color:var(--muted);font-size:16px;line-height:1.5}
+#grid{display:grid;gap:6px;width:min(100%,290px)}
+.row{display:grid;grid-template-columns:repeat(5,1fr);gap:6px}
+.tile{aspect-ratio:1;display:grid;place-items:center;position:relative;border:2px solid var(--line);border-radius:3px;background:var(--tile);color:var(--fg);font:800 2rem Inter,system-ui,sans-serif}
+.hit{--c:var(--hit)}.near{--c:var(--near)}.miss{--c:var(--miss)}
+.hit,.near,.miss{background:var(--c);border-color:var(--c);color:var(--on)}
+/* Reveal: each tile flips in turn and shows its colour halfway through */
+.tile.reveal{animation:flip .5s ease-in-out backwards;animation-delay:calc(var(--i) * .2s)}
+@keyframes flip{
+  0%{transform:rotateX(0);background:var(--tile);border-color:var(--line)}
+  49%{transform:rotateX(90deg);background:var(--tile);border-color:var(--line)}
+  50%{transform:rotateX(90deg);background:var(--c);border-color:var(--c)}
+  100%{transform:rotateX(0)}
+}
+#msg{color:var(--fg);font-size:16px;line-height:24px;font-weight:700}
+#status{min-height:68px;display:flex;flex-direction:column;align-items:center}
+#kb{width:100%;display:flex;flex-direction:column;gap:7px}
+.kr{display:flex;gap:5px;justify-content:center}
+button{font:700 1rem Inter,system-ui,sans-serif;border:0;border-radius:5px;background:var(--key);color:var(--fg);cursor:pointer;touch-action:manipulation}
+.kr button{flex:1;min-width:0;max-width:44px;height:54px;padding:0}
+.kr button.wide{flex:1.65;max-width:72px;font-size:.78rem;text-transform:uppercase}
+button:focus-visible{outline:3px solid var(--fg);outline-offset:2px}
+.legend{font-size:14px;line-height:20px}
+/* Phones and touch screens: 16px text, 44px targets */
+@media (max-width:507px),(pointer:coarse){
+  body,.legend{font-size:16px}
+  .kr button{min-width:44px}
+}
+/* Narrow screens: the keyboard becomes an A-Z grid */
+@media (max-width:507px){
+  #grid{width:min(100%,250px)}
+  #kb{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px}
+  .kr{display:contents}
+  .kr button,.kr button.wide{order:var(--o);max-width:none;height:48px}
+  .kr button.wide{font-size:12px}
+}
+@media (max-width:359px){
+  #kb{grid-template-columns:repeat(6,minmax(0,1fr))}
+  .kr button.wide{grid-column:span 2}
+}
+/* Interaction */
+#stats{position:absolute;right:max(12px,env(safe-area-inset-right,0px));top:50%;transform:translateY(-50%);white-space:pre;text-align:right;font-size:13px;line-height:18px;color:var(--muted)}
+#hint{min-height:44px;padding:0 14px;background:var(--bg);border:1px solid var(--line);font-weight:400}
+#hint .swap{margin-left:6px;padding:2px 7px;border-radius:4px;background:var(--key);font-weight:700;font-size:13px}
+#actions{display:flex;flex-wrap:wrap;justify-content:center;gap:8px}
+#actions button{min-height:44px;padding:0 18px}
+#again{background:var(--hit);color:var(--on)}
+.tile.filled{border-color:var(--miss)}
+.tile.pop{animation:pop .12s ease-out}
+.tile.bounce{animation:bounce .6s ease;animation-delay:calc(var(--i) * .1s)}
+.row.shake{animation:shake .35s}
+@keyframes pop{50%{transform:scale(1.12)}}
+@keyframes bounce{40%{transform:translateY(-14px)}70%{transform:translateY(3px)}}
+@keyframes shake{20%,60%{transform:translateX(-7px)}40%,80%{transform:translateX(7px)}}
+.confetti{position:fixed;inset:0;overflow:hidden;pointer-events:none}
+.confetti i{position:absolute;top:-12px;width:8px;height:12px;animation:fall 1.8s ease-in forwards}
+@keyframes fall{to{transform:translateY(110vh) rotate(540deg)}}
+@media (prefers-reduced-motion:reduce){.tile.reveal,.tile.pop,.tile.bounce,.row.shake{animation:none}}
+</style>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;700;800&display=swap">
+<header><h1>Wordle BHS</h1><div id="stats" role="status"></div></header>
+<main>
+  <p>Guess all 4 words. Each has 5 letters and you get 6 tries for each. You can type on your computer keyboard.</p>
+  <div id="grid" aria-label="Guesses"></div>
+  <div id="status">
+    <div id="msg" role="status" aria-live="polite">Type a word and press Enter.</div>
+    <button id="hint" type="button" title="Switch hint language" hidden></button>
+    <div id="actions" hidden><button id="again" type="button">Play again</button></div>
+  </div>
+  <div id="kb"></div>
+  <p class="legend">Green: right letter, right spot. Yellow: right letter, wrong spot. Grey: extra letter or not in the word.</p>
+</main>
+<script>
+const WORDS = [
+  {w:atob("Q09MT04="), en:"Absorbs water.", pt:"Absorve água."},
+  {w:atob("TElWRVI="), en:"Filters toxins.", pt:"Filtra toxinas."},
+  {w:atob("TFVNRU4="), en:"Hollow inside.", pt:"Interior oco."},
+  {w:atob("TFlNUEg="), en:"Fluid in nodes.", pt:"Líquido dos gânglios."}
+];
+const N = 5, MAX = 6;
+function score(guess, answer){
+  const res = Array(guess.length).fill("miss"), left = {};
+  for(let i=0;i<guess.length;i++){ if(guess[i]===answer[i]) res[i]="hit"; else left[answer[i]]=(left[answer[i]]||0)+1; }
+  for(let i=0;i<guess.length;i++){ if(res[i]!=="hit" && left[guess[i]]>0){ res[i]="near"; left[guess[i]]--; } }
+  return res;
+}
+const $ = id => document.getElementById(id);
+const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+let word = null, lang = "en", guesses = [], cur = "", done = false, busy = false;
+let queue = [], idx = 0, correct = 0, num = 1;   // word queue, position, correct count and number shown
+const tiles = [];
+for(let r=0;r<MAX;r++){
+  const row = document.createElement("div"); row.className="row"; tiles.push([]);
+  for(let c=0;c<N;c++){ const t=document.createElement("div"); t.className="tile"; t.style.setProperty("--i",c); row.appendChild(t); tiles[r].push(t); }
+  $("grid").appendChild(row);
+}
+const keys = {};
+["QWERTYUIOP","ASDFGHJKL","+ZXCVBNM-"].forEach(line=>{
+  const row=document.createElement("div"); row.className="kr";
+  [...line].forEach(ch=>{
+    const k = ch==="+" ? "Enter" : ch==="-" ? "Backspace" : ch;
+    const b=document.createElement("button"); b.type="button";
+    b.textContent = k==="Backspace" ? "⌫" : k;
+    if(k.length>1){ b.className="wide"; b.setAttribute("aria-label", k==="Enter"?"Enter":"Delete"); } else keys[k]=b;
+    b.style.setProperty("--o", k==="Backspace" ? 27 : k==="Enter" ? 28 : k.charCodeAt(0)-64);
+    b.addEventListener("click",()=>{ press(k); b.blur(); });
+    row.appendChild(b);
+  });
+  $("kb").appendChild(row);
+});
+function showHint(){
+  const h=$("hint"), tag=document.createElement("strong"), other=document.createElement("span");
+  tag.textContent = lang==="en" ? "Hint:" : "Pista:";
+  other.textContent = lang==="en" ? "PT" : "EN"; other.className="swap";
+  h.replaceChildren(tag, " "+word[lang]+" ", other);
+}
+function draw(reveal, typed){
+  const rank={miss:1,near:2,hit:3}, best={};
+  for(let r=0;r<MAX;r++){
+    const g = guesses[r], s = g ? score(g,word.w) : null;
+    for(let c=0;c<N;c++){
+      const ch = g ? g[c] : (r===guesses.length ? cur[c]||"" : "");
+      const t = tiles[r][c]; t.textContent=ch;
+      t.className="tile"+(s?" "+s[c]:ch?" filled":"")+(r===reveal?" reveal":"")+(r===guesses.length&&c===typed?" pop":"");
+      if(s){ t.setAttribute("aria-label", ch+", "+({hit:"correct",near:"wrong spot",miss:"does not count"})[s[c]]); if(!best[ch]||rank[s[c]]>rank[best[ch]]) best[ch]=s[c]; }
+      else t.removeAttribute("aria-label");
+    }
+  }
+  if(reveal!==undefined) return;
+  for(const k in keys) keys[k].className = best[k]||"";
+  const won = guesses.includes(word.w);
+  done = won || guesses.length>=MAX;
+  if(won) $("msg").textContent = "You got it in "+guesses.length+"/"+MAX+"! The word was "+word.w+".";
+  else if(done) $("msg").textContent = "Out of tries. The word was "+word.w+".";
+  $("actions").hidden = !done;
+  $("hint").hidden = done || guesses.length < 3;
+  if(!$("hint").hidden) showHint();
+}
+function showStats(){ $("stats").textContent = "Word "+num+"/"+WORDS.length+"\nCorrect "+correct; }
+// Draws an unused order; repeats only after all 24 have come up
+let used = [];
+try{ const v=JSON.parse(localStorage.getItem("wordle-bhs-orders")); if(Array.isArray(v)) used=v; }catch(e){}
+function permutations(a){ return a.length<2 ? [a] : a.flatMap((x,i)=>permutations(a.filter((_,j)=>j!==i)).map(r=>[x,...r])); }
+function nextOrder(){
+  const all = permutations(WORDS.map((_,i)=>i));
+  let free = all.filter(o=>!used.includes(o.join("")));
+  if(!free.length){ const last=used[used.length-1]; used=[last]; free=all.filter(o=>o.join("")!==last); }
+  const order = free[Math.floor(Math.random()*free.length)];
+  used.push(order.join(""));
+  try{ localStorage.setItem("wordle-bhs-orders", JSON.stringify(used)); }catch(e){}
+  return order;
+}
+function newGame(){
+  if(idx>=queue.length){   // new game: shuffle the 4 words
+    queue=nextOrder().map(i=>WORDS[i]); idx=0; correct=0;
+  }
+  word = queue[idx++];
+  num = correct+1;
+  showStats();
+  guesses=[]; cur=""; done=false; busy=false; lang="en";
+  $("msg").textContent="Type a word and press Enter.";
+  draw();
+}
+function confetti(){
+  if(calm()) return;
+  const box=document.createElement("div"); box.className="confetti"; box.setAttribute("aria-hidden","true");
+  const colours=["var(--hit)","var(--near)","var(--miss)"];
+  for(let i=0;i<60;i++){
+    const p=document.createElement("i");
+    p.style.cssText="left:"+Math.random()*100+"%;background:"+colours[i%3]+";animation-delay:"+Math.random()*.5+"s";
+    box.appendChild(p);
+  }
+  document.body.appendChild(box); setTimeout(()=>box.remove(), 2600);
+}
+function finish(){
+  const won = guesses.includes(word.w);
+  if(won) correct++; else queue.push(word);   // a missed word goes to the end of the queue
+  showStats();
+  const last = correct===WORDS.length;
+  $("again").textContent = last ? "Play again" : "Next word";
+  if(last) $("msg").textContent += " Game over: you got all "+WORDS.length+" words!";
+  if(won){ tiles[guesses.length-1].forEach(t=>{ t.classList.remove("reveal"); t.classList.add("bounce"); }); confetti(); }
+}
+function press(k){
+  if(busy) return;
+  if(done){ if(k==="Enter") newGame(); return; }
+  if(k==="Backspace"){ cur=cur.slice(0,-1); draw(); }
+  else if(k==="Enter"){
+    if(cur.length<N){
+      $("msg").textContent="Not enough letters: the word has 5.";
+      const row=tiles[guesses.length][0].parentElement;
+      row.classList.remove("shake"); void row.offsetWidth; row.classList.add("shake");
+      return;
+    }
+    guesses.push(cur); cur=""; busy=true;
+    draw(guesses.length-1);
+    setTimeout(()=>{ busy=false; $("msg").textContent="Guess "+guesses.length+" of "+MAX+"."; draw(); if(done) finish(); }, calm() ? 0 : 1350);
+  } else if(cur.length<N){ cur+=k; draw(undefined, cur.length-1); }
+}
+document.addEventListener("keydown",e=>{
+  if(e.ctrlKey||e.metaKey||e.altKey) return;
+  if(e.key==="Enter"||e.key==="Backspace"){
+    if(["again","hint"].includes(e.target.id)) return;
+    e.preventDefault(); if(!e.repeat) press(e.key); return;
+  }
+  const ch = e.key.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toUpperCase();
+  if(/^[A-Z]$/.test(ch)) press(ch);
+});
+$("hint").addEventListener("click",()=>{ lang = lang==="en" ? "pt" : "en"; showHint(); $("hint").blur(); });
+$("again").addEventListener("click",()=>{ $("again").blur(); newGame(); });
+// Only used orders are saved: restart if the browser restores the page from its cache
+window.addEventListener("pageshow",e=>{ if(e.persisted) location.reload(); });
+newGame();
+</script>
+</html>
